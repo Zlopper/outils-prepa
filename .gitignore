@@ -1,0 +1,29 @@
+# Environnement et artefacts de construction
+.venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+
+# Bases de donnees : ce sont les notes personnelles de l'utilisateur.
+*.db
+*.db-wal
+*.db-shm
+
+# Paquets Anki produits
+*.apkg
+
+# Secrets. La cle d'API vit dans ~/.config/anthropic/env.sh et n'a rien a
+# faire ici, mais une regle explicite coute moins qu'une fuite.
+*.key
+*.pem
+jeton
+env.sh
+.env
+secrets.toml
+
+# Cache d'outils
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
