@@ -15,7 +15,7 @@ import typer
 from prepa import db
 
 MODULES = ["chapitres", "carnet", "colles", "indexation", "calcul", "anki",
-           "anglais", "citations"]
+           "anglais", "citations", "web"]
 
 app = typer.Typer(
     no_args_is_help=True,

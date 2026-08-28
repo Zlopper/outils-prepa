@@ -196,6 +196,53 @@ def test_aucun_module_ne_definit_son_propre_statut_exportable(module):
     assert 'STATUT_EXPORTABLE = "' not in source
 
 
+def test_l_api_web_n_ecrit_aucun_sql():
+    """`api.py` traduit HTTP vers `logique.py`. Il ne raisonne pas, il traduit.
+
+    Une requete qui manquerait ici manque en realite dans un `logique.py` :
+    c'est la-bas qu'il faut l'ecrire, sinon la meme regle metier existerait en
+    deux exemplaires et le CLI et l'interface finiraient par diverger.
+    """
+    arbre = ast.parse((RACINE / "prepa" / "web" / "api.py").read_text(encoding="utf-8"))
+    presents = _sql_dans(arbre, _docstrings(arbre))
+    assert not presents, f"prepa/web/api.py contient du SQL : {presents}"
+
+
+def test_l_api_web_passe_par_les_modules_metier():
+    """Chaque route delegue a un `logique.py` : aucune ne calcule elle-meme."""
+    source = (RACINE / "prepa" / "web" / "api.py").read_text(encoding="utf-8")
+    arbre = ast.parse(source)
+    importe_de_la_logique = {
+        noeud.module
+        for noeud in ast.walk(arbre)
+        if isinstance(noeud, ast.ImportFrom) and (noeud.module or "").startswith("prepa.")
+    }
+    assert any("logique" in (m or "") or "moteur" in (m or "") or "registre" in (m or "")
+               for m in importe_de_la_logique), importe_de_la_logique
+    # Le serveur ne doit connaitre que la table des routes, pas les fonctions.
+    serveur = (RACINE / "prepa" / "web" / "serveur.py").read_text(encoding="utf-8")
+    assert "api.ROUTES" in serveur
+
+
+def test_le_serveur_ne_sert_que_static():
+    """Aucune route ne lit un fichier arbitraire du disque."""
+    from prepa.web import serveur
+
+    for interdit in ("/../serveur.py", "/../../pyproject.toml", "/../../../etc/passwd",
+                     "/./../api.py"):
+        assert serveur.resoudre_statique(interdit) is None, interdit
+    assert serveur.resoudre_statique("/index.html") is not None
+
+
+def test_l_interface_na_aucune_dependance_externe():
+    """Zero etape de compilation : la page ne charge rien du reseau."""
+    static = RACINE / "prepa" / "web" / "static"
+    page = (static / "index.html").read_text(encoding="utf-8")
+    for interdit in ("http://", "https://", "cdn.", "unpkg", "jsdelivr"):
+        assert interdit not in page, f"index.html reference {interdit}"
+    assert set(f.name for f in static.iterdir()) == {"index.html", "app.js", "style.css"}
+
+
 def test_tous_les_modules_metier_sont_des_paquets():
     """Plus aucun module metier n'est un fichier unique."""
     for module in MODULES_PHASE_3:

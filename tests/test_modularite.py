@@ -18,14 +18,14 @@ from prepa.cli import MODULES
 
 MODULES_METIER = [
     "chapitres", "carnet", "colles", "indexation", "calcul", "anki",
-    "anglais", "citations",
+    "anglais", "citations", "web",
 ]
 # Le pivot mis a part : son retrait emporte legitimement ceux qui l'importent.
 MODULES_SUPPRIMABLES = [m for m in MODULES_METIER if m != "chapitres"]
 COMMANDES = {
     "chapitres": "chap", "carnet": "carnet", "colles": "colles",
     "indexation": "index", "calcul": "calcul", "anki": "anki",
-    "anglais": "anglais", "citations": "cit",
+    "anglais": "anglais", "citations": "cit", "web": "web",
 }
 
 # Le pivot et les deux modules techniques sont les seuls imports internes permis.
@@ -126,7 +126,7 @@ def test_absence_du_pivot_ne_casse_pas_le_cli(tmp_path):
             assert resultats[commande] == 2   # usage error de click, pas un plantage
     # `calcul`, `anglais` et `cit` ne raisonnent pas par chapitre : ils
     # survivent au pivot, et restent utilisables sans lui.
-    for commande in ("calcul", "anglais", "cit"):
+    for commande in ("calcul", "anglais", "cit", "web"):
         assert commande in resultats["aide"]
         assert resultats[commande] == 0
 
@@ -149,7 +149,33 @@ def _fichiers_du_module(module: str) -> list[Path]:
     return sorted((racine / module).rglob("*.py"))
 
 
-@pytest.mark.parametrize("module", MODULES_METIER)
+# `web` est une seconde facade, au meme titre que `cli.py` : il consomme tous
+# les modules metier. La regle qu'il doit tenir n'est pas l'independance, mais
+# la paresse — chaque import se fait dans le corps d'une route, pour qu'un
+# module supprime n'emporte que la sienne.
+MODULES_INDEPENDANTS = [m for m in MODULES_METIER if m != "web"]
+
+
+def test_le_web_importe_les_modules_metier_paresseusement():
+    source = (Path(__file__).parent.parent / "prepa" / "web" / "api.py").read_text(
+        encoding="utf-8")
+    arbre = ast.parse(source)
+    dans_une_fonction = {
+        id(noeud)
+        for fonction in ast.walk(arbre) if isinstance(fonction, ast.FunctionDef)
+        for noeud in ast.walk(fonction)
+    }
+    for noeud in ast.walk(arbre):
+        if not isinstance(noeud, ast.ImportFrom) or not (noeud.module or "").startswith("prepa."):
+            continue
+        if noeud.module in {"prepa.db", "prepa.util"}:
+            continue      # socle commun, toujours present
+        assert id(noeud) in dans_une_fonction, (
+            f"api.py importe {noeud.module} au chargement, ligne {noeud.lineno}"
+        )
+
+
+@pytest.mark.parametrize("module", MODULES_INDEPENDANTS)
 def test_aucune_dependance_croisee(module):
     """Un module metier n'importe que le pivot, `db`, `util`, et ses propres fichiers."""
     autorises = IMPORTS_AUTORISES | {f"prepa.{module}"}

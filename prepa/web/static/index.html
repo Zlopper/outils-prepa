@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prépa MPSI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>Prépa MPSI</h1>
+  <nav id="onglets" role="tablist">
+    <button role="tab" data-vue="erreur" aria-selected="true">Noter une erreur</button>
+    <button role="tab" data-vue="stats">Statistiques</button>
+    <button role="tab" data-vue="colles">Colles</button>
+    <button role="tab" data-vue="calcul">Calcul</button>
+  </nav>
+</header>
+
+<p id="alerte" role="alert" hidden></p>
+
+<main>
+
+<!-- Noter une erreur : la vue par defaut, l'action la plus frequente. -->
+<section id="vue-erreur" class="vue">
+  <form id="form-erreur" autocomplete="off">
+    <div class="grille">
+      <label>Chapitre
+        <select name="chap" id="erreur-chap"></select>
+      </label>
+      <label>Type
+        <select name="type" id="erreur-type" required></select>
+      </label>
+      <label>Contexte
+        <select name="contexte" id="erreur-contexte"></select>
+      </label>
+      <label>Points perdus
+        <input type="number" name="points" value="0" min="0" step="0.5" inputmode="decimal">
+      </label>
+      <label>Date
+        <input type="date" name="date" id="erreur-date" required>
+      </label>
+    </div>
+    <label>Ce qui a raté
+      <input type="text" name="description" id="erreur-description" required
+             placeholder="signe oublié en intégrant par parties" maxlength="300">
+    </label>
+    <button type="submit" class="principal">Enregistrer</button>
+    <span id="erreur-echo" class="echo" aria-live="polite"></span>
+  </form>
+
+  <h2>Dernières erreurs</h2>
+  <div id="erreur-liste" class="tableau"></div>
+</section>
+
+<!-- Statistiques : un tableau, jamais une courbe. -->
+<section id="vue-stats" class="vue" hidden>
+  <form id="form-stats" class="ligne">
+    <label>Depuis
+      <input type="text" name="depuis" value="annee" size="8"
+             title="30j, 6s, 3m, annee, ou une date">
+    </label>
+    <label>Croisement
+      <select name="par">
+        <option value="">chapitre × type</option>
+        <option value="type">par type</option>
+        <option value="matiere">par matière</option>
+        <option value="contexte">par contexte</option>
+        <option value="chapitre">par chapitre</option>
+      </select>
+    </label>
+    <button type="submit">Afficher</button>
+  </form>
+  <p class="note">Trié par points perdus. Aucun suivi dans le temps : ce tableau
+     dit où ça saigne aujourd'hui, pas si ça s'améliore.</p>
+  <div id="stats-tableau" class="tableau"></div>
+</section>
+
+<!-- Colles : saisie, et ce que répète chaque colleur. -->
+<section id="vue-colles" class="vue" hidden>
+  <form id="form-colle" autocomplete="off">
+    <div class="grille">
+      <label>Colleur
+        <input type="text" name="colleur" required placeholder="Dupont" maxlength="80">
+      </label>
+      <label>Matière ou chapitre
+        <select name="cible" id="colle-cible"></select>
+      </label>
+      <label>Note sur 20
+        <input type="number" name="note" min="0" max="20" step="0.5" inputmode="decimal">
+      </label>
+      <label>Date
+        <input type="date" name="date" id="colle-date" required>
+      </label>
+    </div>
+    <label>Sujet
+      <input type="text" name="sujet" required placeholder="suites adjacentes" maxlength="300">
+    </label>
+    <label>Ce qui a bloqué
+      <input type="text" name="blocage" placeholder="facultatif" maxlength="300">
+    </label>
+    <button type="submit" class="principal">Enregistrer</button>
+    <span id="colle-echo" class="echo" aria-live="polite"></span>
+  </form>
+
+  <h2>Ce que répète chaque colleur</h2>
+  <div id="colles-themes"></div>
+</section>
+
+<!-- Calcul : le serveur envoie un item, le navigateur chronometre. -->
+<section id="vue-calcul" class="vue" hidden>
+  <form id="form-calcul" class="ligne">
+    <label>Famille
+      <select name="famille" id="calcul-famille"><option value="">toutes</option></select>
+    </label>
+    <button type="submit" class="principal">Commencer</button>
+  </form>
+
+  <div id="calcul-zone" hidden>
+    <p id="calcul-libelle" class="libelle"></p>
+    <p id="calcul-enonce" class="enonce"></p>
+    <form id="form-reponse" autocomplete="off">
+      <label class="reponse">Réponse
+        <input type="text" id="calcul-reponse" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="14*x + 9">
+      </label>
+      <button type="submit" class="principal">Valider</button>
+      <button type="button" id="calcul-passer">Passer</button>
+      <button type="button" id="calcul-arreter">Arrêter</button>
+    </form>
+    <p id="calcul-verdict" aria-live="polite"></p>
+    <p id="calcul-bilan" class="note"></p>
+  </div>
+
+  <h2>Ce qui revient le plus</h2>
+  <p class="note">Le poids est une formule fermée : erreurs récentes, lenteur
+     relative, et oubli au-delà de deux semaines. Rien n'est caché, rien ne
+     disparaît jamais du tirage.</p>
+  <div id="calcul-familles" class="tableau"></div>
+</section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>

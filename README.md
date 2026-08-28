@@ -55,6 +55,44 @@ alias pf='prepa index find'      # retrouver un document
 alias pl='prepa chap ls'         # la liste des chapitres
 ```
 
+
+## L'interface graphique
+
+```bash
+prepa web installer      # une seule fois : pose l'icone dans le lanceur ChromeOS
+```
+
+Ensuite, **un clic sur l'icone suffit** : elle demarre le serveur s'il ne
+tourne pas, attend qu'il reponde, et ouvre la fenetre. Aucune commande a taper,
+jamais. C'est le seul critere qui comptait pour cette partie.
+
+```bash
+prepa web etat           # depannage : le serveur tourne-t-il, et ou
+prepa web arreter
+```
+
+L'application couvre pour l'instant les trois gestes du quotidien : **noter une
+erreur** (le formulaire est la premiere chose visible), **les statistiques du
+carnet**, **les colles** avec ce que repete chaque colleur, et
+**l'entrainement au calcul** chronometre.
+
+**Comment ca tient.** Le serveur est en bibliotheque standard — `http.server`,
+rien d'autre — et ecoute sur le port 8317 de toutes les interfaces du
+conteneur, parce que ChromeOS le joint par `penguin.linux.test` et que
+`127.0.0.1` seul le rendrait injoignable. **Un jeton aleatoire est donc tire a
+chaque demarrage** et ecrit en `600` : toute requete sans jeton valide recoit
+un 403, la page comprise. Le lanceur le met dans l'URL, la page le range et
+l'efface de la barre d'adresse.
+
+La page est un seul fichier HTML, du CSS et du JavaScript ecrit a la main :
+24 Ko au total, **aucune requete vers l'exterieur, aucune etape de
+compilation**. Corriger un detail, c'est editer un fichier et rafraichir.
+
+Le CLI n'a pas bouge et reste le filet quand l'interface a un probleme :
+`tests/test_reference.py` fige la sortie de 28 commandes et echoue si elle
+change.
+
+
 ### 1. Noter une erreur — `prepa carnet add`
 
 ```bash
@@ -504,6 +542,11 @@ prepa/
 │   └── logique.py   metier seul : aucun affichage, le SQL regroupe en tete
 ├── anglais/         digest de presse anglophone
 ├── citations/       citations de lecture, saisie manuelle
+├── web/             interface graphique
+│   ├── __init__.py  CLI : demarrer, arreter, etat, installer
+│   ├── serveur.py   http.server, jeton, fichiers statiques
+│   ├── api.py       une fonction par route ; appelle logique.py, jamais de SQL
+│   └── static/      index.html, app.js, style.css — rien d'autre
 ├── calcul/          entrainement au calcul
 │   ├── base.py      l'item, le contrat des templates, l'analyse de la saisie
 │   ├── registre.py  decouverte automatique des templates

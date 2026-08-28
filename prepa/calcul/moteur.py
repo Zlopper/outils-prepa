@@ -161,6 +161,71 @@ def enregistrer(conn, template: TemplateBase, item: Item, donnee: str | None,
     )
 
 
+def _juger(choisi: TemplateBase, item: Item, texte: str) -> str:
+    """Verdict d'une reponse : juste, faux, ou passe.
+
+    Une saisie vide ou `?` passe la question. Le partage de cette decision
+    entre la boucle du terminal et l'appel HTTP garantit qu'ils ne peuvent pas
+    diverger : c'est la meme fonction qui tranche.
+    """
+    if texte in {"", "?"}:
+        return "passe"
+    return "juste" if choisi.verifier(item, texte) else "faux"
+
+
+def proposer(conn, famille: str | None = None, template: str | None = None,
+             graine: int | None = None) -> dict:
+    """Tire un item et le decrit, sans rien attendre en retour.
+
+    Le serveur ne retient rien : l'item se regenere a l'identique depuis
+    (`template_cle`, `seed`), que l'appelant renvoie avec sa reponse. C'est ce
+    qui permet a une interface web de chronometrer chez elle sans qu'une
+    session vive cote serveur.
+    """
+    groupes = _selection(famille, template)
+    poids_par_famille = poids_familles(conn, sorted(groupes))
+    rng = random.Random(graine) if graine is not None else random.Random()
+    choisi = tirer_template(groupes, poids_par_famille, rng)
+    seed = rng.randint(0, GRAINE_MAX)
+    item = choisi.generer(GenerateurSeme(seed))
+    return {
+        "template": choisi.cle,
+        "famille": choisi.famille,
+        "libelle": choisi.libelle,
+        "enonce": item.enonce,
+        "seed": seed,
+    }
+
+
+def retrouver(template_cle: str, seed: int) -> tuple[TemplateBase, Item]:
+    """Regenere un item deja propose. Leve si la cle est inconnue."""
+    templates = charger()
+    if template_cle not in templates:
+        raise ErreurCalcul(f"template inconnu : {template_cle!r}")
+    choisi = templates[template_cle]
+    return choisi, choisi.generer(GenerateurSeme(int(seed)))
+
+
+def corriger(conn, template_cle: str, seed: int, donnee: str | None,
+             duree_ms: int = 0) -> dict:
+    """Corrige une reponse a un item deja propose, et l'enregistre.
+
+    Le chronometrage vient de l'appelant : cote web c'est le navigateur qui
+    mesure, parce que le temps de reseau n'est pas du temps de reflexion.
+    """
+    choisi, item = retrouver(template_cle, seed)
+    texte = (donnee or "").strip()
+    resultat = _juger(choisi, item, texte)
+    duree = max(0, int(duree_ms))
+    enregistrer(conn, choisi, item, texte or None, resultat, duree)
+    return {
+        "resultat": resultat,
+        "attendu": item.reponse_str,
+        "duree_ms": duree,
+        "famille": choisi.famille,
+    }
+
+
 def session(nombre: int = 10, famille: str | None = None, template: str | None = None,
             graine: int | None = None, entree=None, sortie=None) -> dict[str, int]:
     """Boucle chronometree. `?` passe la question, `q` arrete la serie.
@@ -196,14 +261,12 @@ def session(nombre: int = 10, famille: str | None = None, template: str | None =
         texte = donnee.strip()
         if texte == "q":
             break
-        if texte in {"", "?"}:
-            resultat = "passe"
+        resultat = _juger(choisi, item, texte)
+        if resultat == "passe":
             sortie(f"  passe   {item.reponse_str}")
-        elif choisi.verifier(item, texte):
-            resultat = "juste"
+        elif resultat == "juste":
             sortie(f"  juste   {duree_ms / 1000:.1f} s")
         else:
-            resultat = "faux"
             sortie(f"  faux    attendu : {item.reponse_str}")
         bilan[resultat] += 1
         if resultat != "passe":
