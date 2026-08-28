@@ -1,0 +1,4 @@
+id  date        chap  type        contexte  pts  description
+ 3  2026-03-15  m7    etourderie  TD        0.5  recopie fautive
+ 2  2026-03-15  m7    redaction   colle       1  rédaction bâclée
+ 1  2026-03-15  m7    calcul      DS          2  signe oublié en intégrant par parties

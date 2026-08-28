@@ -1,0 +1,8 @@
+id  statut     type                 chap  recto
+1   validee    citation                   Sartre — L'Être et le Néant, p. 641
+2   validee    citation                   Pascal — Pensées, p. 277
+3   brouillon  theoreme_hypotheses        recto 1
+4   validee    theoreme_hypotheses        recto 2
+5   rejetee    theoreme_hypotheses        recto 3
+
+brouillon 1  validee 3  rejetee 1

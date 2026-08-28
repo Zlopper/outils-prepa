@@ -1,0 +1,6 @@
+id  date        colleur  matiere   chap  note  sujet                             blocage
+ 5  2026-03-15  Éloi     francais              l'œuvre et son contexte
+ 4  2026-03-15  Martin   physique  p2      16  loi des mailles
+ 3  2026-03-15  Dupont   maths              9  intégration par parties
+ 2  2026-03-15  Dupont   maths     m7      11  suites adjacentes et encadrement
+ 1  2026-03-15  Dupont   maths     m7      14  suites adjacentes

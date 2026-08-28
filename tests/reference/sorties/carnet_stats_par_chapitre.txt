@@ -1,0 +1,6 @@
+chapitre                   nb  pts
+maths 7 Suites numériques   3  3.5
+maths 12 Dérivation         1    3
+(sans chapitre)             1    2
+physique 2 Circuits         1  1.5
+TOTAL                       6   10

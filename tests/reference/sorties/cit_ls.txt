@@ -1,0 +1,3 @@
+id  notion   oeuvre              page  citation                                  contre
+1   liberté  L'Être et le Néant  641   L'homme est condamné à être libre.        oui
+2   raison   Pensées             277   Le cœur a ses raisons que la raison ne …

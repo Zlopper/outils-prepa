@@ -1,0 +1,3 @@
+fichier            proposition
+notes en vrac.txt  <matiere>_<type>_<NN>_notes-en-vrac.txt
+1 fichiers hors convention

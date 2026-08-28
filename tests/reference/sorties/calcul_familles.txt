@@ -1,0 +1,10 @@
+famille           tpl  posees  erreurs  median_s  poids
+algebre_lineaire    1       0                      2.00
+asymptotique        3       0                      2.00
+complexes           1       0                      2.00
+derivation          4       0                      2.00
+fractions           1       0                      2.00
+integration         2       0                      2.00
+polynomes           1       0                      2.00
+sommes              1       0                      2.00
+trigonometrie       1       0                      2.00

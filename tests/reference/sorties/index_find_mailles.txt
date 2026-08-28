@@ -1,0 +1,2 @@
+matiere   type  num  chap  chemin
+physique  TD      2  p2    <DOCUMENTS>/physique_TD_02_ch02_circuits.md

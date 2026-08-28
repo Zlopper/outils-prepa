@@ -1,0 +1,7 @@
+id  date        chap  type        contexte  pts  description
+ 6  2026-03-15        cours       DS          2  formule non sue
+ 5  2026-03-15  p2    calcul      DM        1.5  erreur de signe
+ 4  2026-03-15  m12   methode     DS          3  mauvaise méthode
+ 3  2026-03-15  m7    etourderie  TD        0.5  recopie fautive
+ 2  2026-03-15  m7    redaction   colle       1  rédaction bâclée
+ 1  2026-03-15  m7    calcul      DS          2  signe oublié en intégrant par parties

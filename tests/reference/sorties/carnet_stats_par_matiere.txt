@@ -1,0 +1,5 @@
+matiere          nb  pts
+maths             4  6.5
+(sans chapitre)   1    2
+physique          1  1.5
+TOTAL             6   10

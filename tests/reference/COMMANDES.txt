@@ -1,0 +1,30 @@
+# Les commandes dont la sortie fait reference. Une par ligne, arguments compris.
+# La base est peuplee par peupler.py et les dates y sont figees.
+chap ls
+chap ls maths
+carnet ls
+carnet ls --chap m7
+carnet ls --type calcul
+carnet stats
+carnet stats --par type
+carnet stats --par matiere
+carnet stats --par contexte
+carnet stats --par chapitre
+colles ls
+colles ls --colleur Dupont
+colles themes
+colles themes --colleur Dupont
+colles themes --matiere maths
+index find suites
+index find suites --sans-fts
+index find mailles
+index find oeuvre
+index verifier DOCUMENTS
+anki ls
+anki ls --statut validee
+cit ls
+cit find liberte
+cit find coeur
+cit notions
+calcul familles
+cout

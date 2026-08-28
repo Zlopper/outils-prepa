@@ -1,0 +1,7 @@
+type        nb  pts
+calcul       2  3.5
+methode      1    3
+cours        1    2
+redaction    1    1
+etourderie   1  0.5
+TOTAL        6   10

@@ -1,0 +1,2 @@
+matiere  type   num  chap  chemin
+maths    cours    1  m7    <DOCUMENTS>/maths_cours_01_ch07_suites.md

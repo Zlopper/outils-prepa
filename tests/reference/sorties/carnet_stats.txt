@@ -1,0 +1,6 @@
+chap   titre                calcu  redac  metho  cours  etour  nb  pts
+m7     Suites numériques        1      1      0      0      1   3  3.5
+m12    Dérivation               0      0      1      0      0   1    3
+-      (chapitre supprime)      0      0      0      1      0   1    2
+p2     Circuits                 1      0      0      0      0   1  1.5
+TOTAL                           2      1      1      1      1   6   10

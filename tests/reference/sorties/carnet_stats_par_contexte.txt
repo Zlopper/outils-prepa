@@ -1,0 +1,6 @@
+contexte  nb  pts
+DS         3    7
+DM         1  1.5
+colle      1    1
+TD         1  0.5
+TOTAL      6   10
