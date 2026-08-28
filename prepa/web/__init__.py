@@ -217,7 +217,7 @@ def installer(
 def _script_ouverture(port: int) -> str:
     """Le script derriere l'icone : demarrer si besoin, attendre, ouvrir."""
     return f"""#!/bin/sh
-# Lanceur de l'interface MPSI. Ecrit par `prepa web installer`.
+# Lanceur de Majorant Sigma. Ecrit par `prepa web installer`.
 # Demarre le serveur s'il ne tourne pas, attend qu'il reponde, ouvre la fenetre.
 set -e
 
@@ -241,7 +241,7 @@ exec xdg-open "$URL"
 def _fichier_desktop(script: Path) -> str:
     return f"""[Desktop Entry]
 Type=Application
-Name=Prépa MPSI
+Name=Majorant Sigma
 Comment=Carnet d'erreurs, colles et entraînement au calcul
 Exec={script}
 Icon=accessories-text-editor

@@ -107,6 +107,46 @@ def test_le_jeton_passe_aussi_par_l_url(serveur_lance):
     assert code == 200
 
 
+def test_la_premiere_visite_pose_un_cookie_de_jeton(serveur_lance):
+    """Le navigateur ne peut munir d'un en-tete ni style.css ni un rechargement.
+
+    Le jeton arrive par l'URL une fois ; le serveur le rejoue en cookie, et
+    l'accepte ensuite sans en-tete X-Jeton.
+    """
+    base = f"http://127.0.0.1:{serveur_lance['port']}"
+    requete = urllib.request.Request(f"{base}/?jeton={serveur_lance['jeton']}")
+    with urllib.request.urlopen(requete, timeout=15) as reponse:
+        cookie = reponse.headers.get("Set-Cookie")
+    assert cookie and cookie.startswith(f"jeton={serveur_lance['jeton']};")
+    assert "HttpOnly" in cookie and "SameSite=Strict" in cookie
+
+    valeur = cookie.split(";", 1)[0]
+    for chemin in ("/style.css", "/app.js", "/"):
+        r = urllib.request.Request(f"{base}{chemin}", headers={"Cookie": valeur})
+        with urllib.request.urlopen(r, timeout=15) as reponse:
+            assert reponse.status == 200, chemin
+
+
+def test_un_cookie_de_jeton_invalide_est_refuse(serveur_lance):
+    base = f"http://127.0.0.1:{serveur_lance['port']}"
+    r = urllib.request.Request(f"{base}/style.css", headers={"Cookie": "jeton=faux"})
+    try:
+        urllib.request.urlopen(r, timeout=15)
+        raise AssertionError("un cookie invalide aurait du etre refuse")
+    except urllib.error.HTTPError as exc:
+        assert exc.code == 403
+
+
+def test_un_appel_par_en_tete_ne_pose_pas_de_cookie(serveur_lance):
+    """Seule la visite avec le jeton dans l'URL pose le cookie ; pas l'API,
+    qui s'authentifie deja par l'en-tete X-Jeton."""
+    url = f"http://127.0.0.1:{serveur_lance['port']}/api/chapitres"
+    requete = urllib.request.Request(url, headers={"X-Jeton": serveur_lance["jeton"]})
+    with urllib.request.urlopen(requete, timeout=15) as reponse:
+        assert reponse.status == 200
+        assert reponse.headers.get("Set-Cookie") is None
+
+
 def test_le_fichier_de_jeton_est_en_600(serveur_lance):
     from prepa.web import serveur as module
 

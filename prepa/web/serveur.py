@@ -12,7 +12,9 @@ la RAM est comptee, pour une douzaine de routes :
 - **Donc jeton obligatoire.** Le reseau de Crostini est isole du reseau
   physique, mais la base contient des notes personnelles, et quinze lignes
   ferment le sujet. Toute requete sans jeton valide recoit un 403, y compris
-  la page elle-meme.
+  la page elle-meme. Le jeton arrive par l'URL a la premiere visite ; le
+  serveur le renvoie alors en cookie (`SameSite=Strict`, `HttpOnly`), et le
+  navigateur le represente seul aux sous-ressources et aux rechargements.
 
 Chaque requete ouvre sa propre connexion SQLite : `db.connexion()` en cree une
 par appel, et un fil ne peut pas se servir de celle d'un autre.
@@ -96,9 +98,18 @@ class Gestionnaire(BaseHTTPRequestHandler):
         chemin = decoupe.path
         parametres = {c: v[-1] for c, v in parse_qs(decoupe.query).items()}
 
+        # Reinitialise a chaque requete : l'instance est reutilisee d'une
+        # requete a l'autre sur une connexion persistante.
+        self._cookie_a_poser = None
         if not self._jeton_valide(parametres):
             self._repondre(403, {"erreur": "jeton absent ou invalide"})
             return
+        # Le jeton est arrive par l'URL : on le renvoie en cookie pour que le
+        # navigateur le represente tout seul aux requetes suivantes — les
+        # sous-ressources (style.css, app.js) et les rechargements de la page,
+        # qu'aucun script ne peut munir d'un en-tete.
+        if parametres.get("jeton"):
+            self._cookie_a_poser = self.server.jeton
 
         route = api.ROUTES.get((methode, chemin))
         if route is not None:
@@ -110,10 +121,27 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self._repondre(404, {"erreur": f"route inconnue : {methode} {chemin}"})
 
     def _jeton_valide(self, parametres) -> bool:
-        """Le jeton peut venir de l'URL (premiere visite) ou de l'en-tete (ensuite)."""
+        """Le jeton vient de l'URL (premiere visite), du cookie ou de l'en-tete."""
         attendu = self.server.jeton
-        propose = parametres.get("jeton") or self.headers.get("X-Jeton") or ""
+        propose = (parametres.get("jeton")
+                   or self.headers.get("X-Jeton")
+                   or self._jeton_du_cookie()
+                   or "")
         return secrets.compare_digest(propose, attendu)
+
+    def _jeton_du_cookie(self) -> str:
+        for morceau in (self.headers.get("Cookie") or "").split(";"):
+            cle, _, valeur = morceau.strip().partition("=")
+            if cle == "jeton":
+                return valeur
+        return ""
+
+    def _poser_cookie_jeton(self) -> None:
+        """A appeler apres send_response : rejoue le jeton en cookie si besoin."""
+        if getattr(self, "_cookie_a_poser", None):
+            self.send_header(
+                "Set-Cookie",
+                f"jeton={self._cookie_a_poser}; Path=/; SameSite=Strict; HttpOnly")
 
     def _servir_api(self, route, parametres, methode) -> None:
         if methode == "POST":
@@ -167,6 +195,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corps)))
         self.send_header("Cache-Control", "no-store")
+        self._poser_cookie_jeton()
         self.end_headers()
         self.wfile.write(corps)
 
@@ -183,6 +212,7 @@ class Gestionnaire(BaseHTTPRequestHandler):
         self.send_header("Content-Type", f"{type_mime}; charset=utf-8")
         self.send_header("Content-Length", str(len(contenu)))
         self.send_header("Cache-Control", "no-store")
+        self._poser_cookie_jeton()
         self.end_headers()
         self.wfile.write(contenu)
 

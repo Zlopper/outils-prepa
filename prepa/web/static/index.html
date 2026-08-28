@@ -3,25 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Prépa MPSI</title>
+<meta name="color-scheme" content="light dark">
+<title>Majorant Sigma</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<header>
-  <h1>Prépa MPSI</h1>
-  <nav id="onglets" role="tablist">
-    <button role="tab" data-vue="erreur" aria-selected="true">Noter une erreur</button>
-    <button role="tab" data-vue="stats">Statistiques</button>
-    <button role="tab" data-vue="colles">Colles</button>
-    <button role="tab" data-vue="calcul">Calcul</button>
-    <button role="tab" data-vue="cartes">Cartes</button>
-    <button role="tab" data-vue="anglais">Anglais</button>
-    <button role="tab" data-vue="citations">Citations</button>
-    <button role="tab" data-vue="documents">Documents</button>
-    <button role="tab" data-vue="cout">Coût</button>
+<div class="app">
+
+<aside class="rail">
+  <div class="marque">
+    <span class="sigle" aria-hidden="true">&Sigma;</span>
+    <div>
+      <h1>Majorant Sigma</h1>
+      <p class="sous-titre">Console de travail MPSI</p>
+    </div>
+  </div>
+
+  <nav id="onglets" role="tablist" aria-label="Sections">
+    <button role="tab" data-vue="erreur" aria-selected="true"><span>Noter une erreur</span></button>
+    <button role="tab" data-vue="stats"><span>Statistiques</span></button>
+    <button role="tab" data-vue="colles"><span>Colles</span></button>
+    <button role="tab" data-vue="calcul"><span>Calcul</span></button>
+    <button role="tab" data-vue="cartes"><span>Cartes</span></button>
+    <button role="tab" data-vue="anglais"><span>Anglais</span></button>
+    <button role="tab" data-vue="citations"><span>Citations</span></button>
+    <button role="tab" data-vue="documents"><span>Documents</span></button>
+    <button role="tab" data-vue="cout"><span>Coût</span></button>
   </nav>
-</header>
+</aside>
+
+<div class="cadre">
 
 <p id="alerte" role="alert" hidden></p>
 
@@ -269,6 +281,8 @@
 </section>
 
 </main>
+</div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>
