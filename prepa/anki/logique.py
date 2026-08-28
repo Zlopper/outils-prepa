@@ -107,6 +107,43 @@ def lister(conn, statut: str | None = None, chapitre_id: int | None = None) -> l
     return [dict(ligne) for ligne in _selectionner(conn, statut, chapitre_id)]
 
 
+def par_id(conn, carte_id: int) -> dict | None:
+    """Une carte, ou None. Point d'entree public."""
+    ligne = _par_id(conn, carte_id)
+    return dict(ligne) if ligne else None
+
+
+def decider(conn, carte_id: int, statut: str) -> dict:
+    """Applique une decision de relecture a une carte.
+
+    N'accepte que `validee` et `rejetee` : c'est la relecture manuelle, pas un
+    moyen de placer une carte dans n'importe quel etat. `exportee` s'obtient en
+    exportant, et rien d'autre ne le donne.
+    """
+    if statut not in {"validee", "rejetee"}:
+        raise ErreurAnki(
+            f"decision invalide : {statut!r}\n  attendu : validee ou rejetee"
+        )
+    if _par_id(conn, carte_id) is None:
+        raise ErreurAnki(f"aucune carte d'id {carte_id}")
+    _changer_statut(conn, carte_id, statut)
+    return dict(_par_id(conn, carte_id))
+
+
+def modifier(conn, carte_id: int, recto: str, verso: str) -> dict:
+    """Corrige le texte d'une carte, sans changer son statut.
+
+    Editer n'est pas approuver : une carte modifiee reste a relire.
+    """
+    recto, verso = (recto or "").strip(), (verso or "").strip()
+    if not recto or not verso:
+        raise ErreurAnki("le recto et le verso ne peuvent pas etre vides")
+    if _par_id(conn, carte_id) is None:
+        raise ErreurAnki(f"aucune carte d'id {carte_id}")
+    _modifier_texte(conn, carte_id, recto, verso)
+    return dict(_par_id(conn, carte_id))
+
+
 def etiquette_chapitre(carte: dict) -> str:
     if not carte.get("chap_matiere"):
         return ""
@@ -153,8 +190,22 @@ def proposer(conn, chemin, chapitre_id=None, contexte="", oui=False, sortie=None
     la taxonomie d'exceptions de `llm.py`, et n'a donc pas a l'importer pour
     les rattraper — ce qui le ferait echouer quand le module est absent.
     """
+    return proposer_texte(
+        conn, lire_notes(chemin), chapitre_id, contexte, oui, sortie, source=str(chemin)
+    )
+
+
+def proposer_texte(conn, texte, chapitre_id=None, contexte="", oui=False, sortie=None,
+                   source="(colle)") -> list[dict]:
+    """Meme chose a partir du texte lui-meme.
+
+    L'interface web colle des notes plutot que de designer un fichier : le
+    fichier vit dans le conteneur, et un selecteur de chemin serait plus long a
+    utiliser qu'un copier-coller.
+    """
     llm = _llm()
-    texte = lire_notes(chemin)
+    if not texte.strip():
+        raise ErreurAnki("les notes sont vides")
     try:
         cartes = llm.decouper_en_cartes(texte, contexte=contexte, oui=oui, sortie=sortie)
     except (llm.LLMIndisponible, llm.AccordRequis, llm.ReponseInutilisable) as exc:
@@ -167,7 +218,7 @@ def proposer(conn, chemin, chapitre_id=None, contexte="", oui=False, sortie=None
             continue        # le schema le garantit, mais on ne fait pas confiance
         carte_id = _inserer(
             conn, str(uuid.uuid4()), chapitre_id, carte["type_carte"],
-            carte["recto"].strip(), carte["verso"].strip(), str(chemin),
+            carte["recto"].strip(), carte["verso"].strip(), source,
         )
         inserees.append(dict(_par_id(conn, carte_id)))
     return inserees

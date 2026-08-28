@@ -184,3 +184,162 @@ def test_le_schema_refuse_un_statut_invente(base):
     for invente in ("exportable", "valide", "VALIDEE", "brouillon2", ""):
         with pytest.raises(sqlite3.IntegrityError):
             base.execute("UPDATE cartes SET statut = ? WHERE guid = 'g'", (invente,))
+
+
+# --- Le verrou d'export, atteint par HTTP ---------------------------------
+
+def _serveur_pour(base, chemin_db):
+    """Un serveur reel, sur un port libre. Rendu avec de quoi l'interroger."""
+    import socket
+    import threading
+
+    from prepa.web import serveur as module
+
+    with socket.socket() as prise:
+        prise.bind(("127.0.0.1", 0))
+        port = prise.getsockname()[1]
+    serveur = module.creer(port, "127.0.0.1")
+    fil = threading.Thread(target=serveur.serve_forever, daemon=True)
+    fil.start()
+    return serveur, fil, port
+
+
+@pytest.fixture()
+def serveur_http(base, chemin_db):
+    serveur, fil, port = _serveur_pour(base, chemin_db)
+    try:
+        yield {"port": port, "jeton": serveur.jeton, "base": base}
+    finally:
+        serveur.shutdown()
+        serveur.server_close()
+        fil.join(timeout=5)
+
+
+def _poster(serveur_http, chemin, corps):
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    requete = urllib.request.Request(
+        f"http://127.0.0.1:{serveur_http['port']}{chemin}",
+        data=_json.dumps(corps).encode("utf-8"),
+        headers={"X-Jeton": serveur_http["jeton"], "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=15) as reponse:
+            return reponse.status, _json.loads(reponse.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return exc.code, _json.loads(exc.read().decode("utf-8"))
+
+
+def _brouillons(base, combien=3):
+    from prepa.anki import logique
+
+    for rang in range(combien):
+        logique._inserer(base, f"guid-http-{rang}", None, "theoreme_demo",
+                         f"recto {rang}", f"verso {rang}", "test")
+
+
+def test_exporter_un_brouillon_par_http_echoue(serveur_http, tmp_path):
+    """Le point non negociable : aucun chemin, HTTP compris, n'exporte un brouillon."""
+    _brouillons(serveur_http["base"])
+    cible = tmp_path / "interdit.apkg"
+    code, charge = _poster(serveur_http, "/api/anki/export",
+                           {"deck": "D", "fichier": str(cible)})
+    assert code == 400, charge
+    assert "aucune carte validee" in charge["erreur"]
+    assert not cible.exists(), "un paquet a ete ecrit malgre le refus"
+
+
+@pytest.mark.parametrize("triche", [
+    {"statut": "validee"},
+    {"statuts": ["brouillon", "validee"]},
+    {"force": True},
+    {"tout": True},
+    {"inclure_brouillons": True},
+    {"cartes": [{"guid": "x", "recto": "r", "verso": "v", "statut": "brouillon"}]},
+    {"chap": None, "statut": "brouillon"},
+])
+def test_aucun_parametre_supplementaire_n_ouvre_le_verrou(serveur_http, tmp_path, triche):
+    """On essaie de forcer par des parametres que l'API ignore.
+
+    `exporter` va chercher les cartes elle-meme : il n'existe aucun argument
+    par lequel un brouillon entrerait. Ces requetes doivent toutes echouer de
+    la meme facon — faute de carte validee — et n'ecrire aucun fichier.
+    """
+    _brouillons(serveur_http["base"])
+    cible = tmp_path / f"triche-{abs(hash(str(triche)))}.apkg"
+    code, charge = _poster(serveur_http, "/api/anki/export",
+                           {"deck": "D", "fichier": str(cible), **triche})
+    assert code == 400, charge
+    assert not cible.exists()
+
+
+@pytest.mark.parametrize("statut", ["exportee", "brouillon", "EXPORTEE", "", "valide",
+                                    "validee;exportee", None])
+def test_la_route_de_decision_ne_peut_pas_exporter(serveur_http, statut):
+    """`decider` est la relecture manuelle, pas un moyen de forcer un statut.
+
+    `exportee` en particulier ne s'obtient qu'en exportant, donc en passant par
+    le verrou. Aucune decision ne le donne.
+    """
+    _brouillons(serveur_http["base"], 1)
+    carte = serveur_http["base"].execute("SELECT id FROM cartes").fetchone()["id"]
+    code, charge = _poster(serveur_http, "/api/anki/decider",
+                           {"id": carte, "decision": statut})
+    assert code == 400, f"{statut!r} a ete accepte : {charge}"
+    ligne = serveur_http["base"].execute("SELECT statut FROM cartes").fetchone()
+    assert ligne["statut"] == "brouillon"
+
+
+def test_les_espaces_autour_de_la_decision_sont_retires(serveur_http):
+    """Le controle inverse : « validee » entoure d'espaces reste une validation.
+
+    Normaliser une saisie n'est pas ouvrir le verrou ; refuser ici ferait
+    echouer une relecture honnete sur un detail invisible.
+    """
+    _brouillons(serveur_http["base"], 1)
+    code, charge = _poster(serveur_http, "/api/anki/decider",
+                           {"id": 1, "decision": "  validee  "})
+    assert code == 200 and charge["statut"] == "validee"
+
+
+def test_le_parcours_honnete_fonctionne(serveur_http, tmp_path):
+    """Le controle inverse : apres relecture, l'export marche.
+
+    Sans lui, un verrou casse qui refuserait tout passerait pour correct.
+    """
+    _brouillons(serveur_http["base"], 2)
+    for identifiant in (1, 2):
+        code, _ = _poster(serveur_http, "/api/anki/decider",
+                          {"id": identifiant, "decision": "validee"})
+        assert code == 200
+    cible = tmp_path / "permis.apkg"
+    code, bilan = _poster(serveur_http, "/api/anki/export",
+                          {"deck": "D", "fichier": str(cible)})
+    assert code == 200, bilan
+    assert bilan["cartes"] == 2
+    assert zipfile.is_zipfile(cible)
+
+
+def test_une_carte_rejetee_ne_sort_pas_non_plus(serveur_http, tmp_path):
+    _brouillons(serveur_http["base"], 2)
+    _poster(serveur_http, "/api/anki/decider", {"id": 1, "decision": "validee"})
+    _poster(serveur_http, "/api/anki/decider", {"id": 2, "decision": "rejetee"})
+    cible = tmp_path / "un_seul.apkg"
+    code, bilan = _poster(serveur_http, "/api/anki/export",
+                          {"deck": "D", "fichier": str(cible)})
+    assert code == 200 and bilan["cartes"] == 1
+
+
+def test_le_chemin_de_sortie_doit_etre_un_apkg(serveur_http, tmp_path):
+    """Ecrire ailleurs qu'en .apkg ecraserait un fichier quelconque."""
+    _brouillons(serveur_http["base"], 1)
+    _poster(serveur_http, "/api/anki/decider", {"id": 1, "decision": "validee"})
+    victime = tmp_path / "notes.md"
+    victime.write_text("des notes precieuses", encoding="utf-8")
+    code, charge = _poster(serveur_http, "/api/anki/export",
+                           {"deck": "D", "fichier": str(victime)})
+    assert code == 400 and ".apkg" in charge["erreur"]
+    assert victime.read_text(encoding="utf-8") == "des notes precieuses"

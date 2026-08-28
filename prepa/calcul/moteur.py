@@ -23,6 +23,13 @@ BONUS_OUBLI = 1.0       # ce que rapporte l'oubli, pour que tout ressorte
 PLANCHER = 0.1          # plancher strictement positif : rien ne disparait jamais
 GRAINE_MAX = 2**31 - 1
 
+# Plafond du chronometrage d'un item, en millisecondes. Toute la ponderation
+# sert a reinterroger la ou l'on est lent ; une seule entree a vingt minutes —
+# un Chromebook referme au milieu d'une serie — fausse la mediane d'une famille
+# entiere. Au-dela de cinq minutes, l'item n'a pas ete cherche, il a ete
+# abandonne : la perte de donnee honnete est nulle.
+DUREE_MAX_MS = 5 * 60 * 1000
+
 
 class ErreurCalcul(RuntimeError):
     """Erreur d'usage du module, avec un message affichable."""
@@ -197,6 +204,21 @@ def proposer(conn, famille: str | None = None, template: str | None = None,
     }
 
 
+def borner_duree(duree_ms) -> int:
+    """Ramene un chronometrage dans les bornes du plausible.
+
+    Le temps vient du client — le navigateur mesure chez lui, parce que le
+    temps de reseau n'est pas du temps de reflexion. On ne lui fait donc pas
+    confiance : ni valeur negative, ni valeur illisible, ni abandon compte
+    comme de la lenteur.
+    """
+    try:
+        valeur = int(duree_ms)
+    except (TypeError, ValueError):
+        return 0
+    return min(DUREE_MAX_MS, max(0, valeur))
+
+
 def retrouver(template_cle: str, seed: int) -> tuple[TemplateBase, Item]:
     """Regenere un item deja propose. Leve si la cle est inconnue."""
     templates = charger()
@@ -216,7 +238,7 @@ def corriger(conn, template_cle: str, seed: int, donnee: str | None,
     choisi, item = retrouver(template_cle, seed)
     texte = (donnee or "").strip()
     resultat = _juger(choisi, item, texte)
-    duree = max(0, int(duree_ms))
+    duree = borner_duree(duree_ms)
     enregistrer(conn, choisi, item, texte or None, resultat, duree)
     return {
         "resultat": resultat,

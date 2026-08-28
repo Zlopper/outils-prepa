@@ -234,6 +234,71 @@ def test_le_serveur_ne_sert_que_static():
     assert serveur.resoudre_statique("/index.html") is not None
 
 
+def test_les_taches_ne_contiennent_aucun_metier():
+    """`taches.py` est de l'infrastructure : il execute, il ne decide pas."""
+    source = (RACINE / "prepa" / "web" / "taches.py").read_text(encoding="utf-8")
+    arbre = ast.parse(source)
+    presents = _sql_dans(arbre, _docstrings(arbre))
+    assert not presents, f"taches.py contient du SQL : {presents}"
+    for noeud in ast.walk(arbre):
+        if isinstance(noeud, ast.ImportFrom) and (noeud.module or "").startswith("prepa"):
+            raise AssertionError(f"taches.py importe {noeud.module}")
+
+
+# Ce qu'il faut pour dessiner une courbe. Chercher des *moyens*, et non des
+# mots : la troisieme fois qu'un garde textuel s'est declenche, c'etait sur la
+# phrase « aucune tendance » d'une note qui expliquait justement la regle. Un
+# mot dans un commentaire ne prouve rien ; un `<canvas>` prouve tout.
+MOYENS_DE_TRACER = [
+    "<canvas", "<svg", "getcontext", "chart.js", "d3.", "plotly",
+    "sparkline", "<progress", "stroke-dasharray",
+]
+
+
+def test_l_interface_ne_peut_pas_tracer_de_courbe():
+    """Les anti-objectifs, verifies plutot que promis.
+
+    Une interface graphique rend la tentation maximale : une courbe se dessine
+    en dix lignes, et elle invite a optimiser la courbe plutot que le travail.
+    On affiche des etats, jamais des trajectoires — et sans les outils du
+    trace, la tentation ne se presente meme pas.
+    """
+    static = RACINE / "prepa" / "web" / "static"
+    for fichier in static.iterdir():
+        texte = fichier.read_text(encoding="utf-8").lower()
+        for moyen in MOYENS_DE_TRACER:
+            assert moyen not in texte, f"{fichier.name} contient {moyen!r}"
+
+
+def test_aucune_route_ne_rend_une_suite_de_points():
+    """Une trajectoire demande des donnees datees et groupees. Il n'y en a pas.
+
+    On regarde ce que les fonctions font, pas ce que les commentaires disent :
+    aucune requete de l'API ni des `logique.py` ne groupe par date.
+    """
+    fichiers = [RACINE / "prepa" / "web" / "api.py"]
+    fichiers += sorted((RACINE / "prepa").glob("*/logique.py"))
+    for chemin in fichiers:
+        arbre = ast.parse(chemin.read_text(encoding="utf-8"))
+        for noeud in ast.walk(arbre):
+            if not (isinstance(noeud, ast.Constant) and isinstance(noeud.value, str)):
+                continue
+            sql = " ".join(noeud.value.upper().split())
+            for groupement in ("GROUP BY DATE", "GROUP BY E.DATE", "GROUP BY K.DATE",
+                               "GROUP BY STRFTIME", "GROUP BY SUBSTR"):
+                assert groupement not in sql, f"{chemin.name} groupe par date : {groupement}"
+
+
+def test_les_routes_de_lecture_ne_livrent_pas_de_dates_agregees():
+    """Le nom des routes le dit aussi : aucun `historique`, aucune `evolution`."""
+    from prepa.web import api
+
+    for methode, chemin in api.ROUTES:
+        for interdit in ("historique", "evolution", "tendance", "progression",
+                         "serie", "objectif", "classement"):
+            assert interdit not in chemin.lower(), f"{methode} {chemin}"
+
+
 def test_l_interface_na_aucune_dependance_externe():
     """Zero etape de compilation : la page ne charge rien du reseau."""
     static = RACINE / "prepa" / "web" / "static"

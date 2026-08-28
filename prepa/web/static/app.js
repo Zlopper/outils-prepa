@@ -382,3 +382,360 @@ if (!JETON) {
 } else {
   montrer("erreur");
 }
+
+/* ======================================================================
+ * Phase C : cartes, anglais, citations, documents, coût.
+ * ====================================================================== */
+
+/* --- Tâches longues ----------------------------------------------------
+ * Un appel au modèle dure une quinzaine de secondes. On ne bloque jamais :
+ * le serveur rend un identifiant tout de suite, on interroge l'état, et la
+ * page reste utilisable — les autres onglets répondent pendant ce temps.
+ */
+
+async function suivre(identifiant, zone, libelle) {
+  const debut = performance.now();
+  const afficher = () => {
+    const secondes = Math.round((performance.now() - debut) / 1000);
+    zone.textContent = "";
+    zone.appendChild(creer("span", { class: "encours" },
+                           `${libelle}… ${secondes} s`));
+  };
+  afficher();
+  const battement = setInterval(afficher, 1000);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 700));
+      const etat = await appeler("/api/tache", { params: { id: identifiant } });
+      if (etat.etat === "fini") return etat.resultat;
+      if (etat.etat === "erreur") throw new Error(etat.erreur);
+    }
+  } finally {
+    clearInterval(battement);
+    zone.textContent = "";
+  }
+}
+
+/* --- Cartes ------------------------------------------------------------ */
+
+let DEVIS = null;
+
+async function chargerChapCartes() {
+  const select = $("#cartes-chap");
+  if (select.options.length) return;
+  if (!CHAPITRES.chapitres.length) await chargerChapitres();
+  select.appendChild(creer("option", { value: "" }, "— aucun —"));
+  for (const c of CHAPITRES.chapitres) {
+    select.appendChild(creer("option", { value: c.etiquette }, `${c.etiquette}  ${c.titre}`));
+  }
+}
+
+$("#form-cartes").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  alerter("");
+  const texte = $("#cartes-texte").value;
+  if (!texte.trim()) { alerter("Colle d'abord des notes."); return; }
+  const chap = $("#cartes-chap").value;
+  try {
+    const devis = await appeler("/api/anki/estimer", { corps: { texte, contexte: chap } });
+    DEVIS = { texte, chap, devis };
+    $("#cartes-devis-texte").innerHTML = "";
+    $("#cartes-devis-texte").append(
+      `Envoyer ${devis.caracteres} caractères à ${devis.modele} coûtera environ `,
+      creer("strong", {}, `${devis.centimes} centime${devis.centimes >= 2 ? "s" : ""}`),
+      devis.accord_requis
+        ? ` — au-delà du seuil de ${devis.seuil} centimes. Confirme si c'est voulu.`
+        : ".");
+    $("#cartes-devis").hidden = false;
+  } catch (e) { alerter(e.message); }
+});
+
+$("#cartes-annuler").addEventListener("click", () => {
+  $("#cartes-devis").hidden = true;
+  DEVIS = null;
+});
+
+$("#cartes-confirmer").addEventListener("click", async () => {
+  if (!DEVIS) return;
+  $("#cartes-devis").hidden = true;
+  const echo = $("#cartes-echo");
+  try {
+    const { tache } = await appeler("/api/anki/proposer", {
+      corps: { texte: DEVIS.texte, chap: DEVIS.chap, oui: true },
+    });
+    const resultat = await suivre(tache, echo, "découpage en cours");
+    echo.textContent = `${resultat.cartes} carte(s) en brouillon — à relire ci-dessous`;
+    $("#cartes-texte").value = "";
+    await chargerRelecture();
+  } catch (e) { echo.textContent = ""; alerter(e.message); }
+  DEVIS = null;
+});
+
+async function chargerRelecture() {
+  const { statuts } = await appeler("/api/anki/compter");
+  const compteurs = $("#cartes-compteurs");
+  compteurs.textContent = "";
+  for (const [nom, n] of Object.entries(statuts)) {
+    compteurs.appendChild(creer("span", {}, `${nom} ${n}`));
+  }
+
+  const { cartes } = await appeler("/api/anki", { params: { statut: "brouillon" } });
+  const zone = $("#cartes-relecture");
+  zone.textContent = "";
+  if (!cartes.length) {
+    zone.appendChild(creer("p", { class: "vide" }, "aucun brouillon à relire"));
+    return;
+  }
+  for (const carte of cartes) zone.appendChild(bloc_carte(carte));
+}
+
+function bloc_carte(carte) {
+  const bloc = creer("div", { class: "carte" });
+  const chap = carte.chapitre ? `  ·  ${carte.chapitre}` : "";
+  bloc.appendChild(creer("p", { class: "meta" }, `#${carte.id}  ${carte.type}${chap}`));
+
+  const recto = creer("textarea", { rows: "2" });
+  recto.value = carte.recto;
+  const verso = creer("textarea", { rows: "3" });
+  verso.value = carte.verso;
+  bloc.append(creer("label", {}, "Recto"), recto, creer("label", {}, "Verso"), verso);
+
+  const decider = async (decision) => {
+    try {
+      await appeler("/api/anki/decider", {
+        corps: { id: carte.id, decision, recto: recto.value, verso: verso.value },
+      });
+      await chargerRelecture();
+    } catch (e) { alerter(e.message); }
+  };
+
+  const actions = creer("div", { class: "actions" });
+  const valider = creer("button", { type: "button", class: "principal" }, "Valider");
+  valider.addEventListener("click", () => decider("validee"));
+  const rejeter = creer("button", { type: "button" }, "Rejeter");
+  rejeter.addEventListener("click", () => decider("rejetee"));
+  actions.append(valider, rejeter);
+  bloc.appendChild(actions);
+  return bloc;
+}
+
+$("#form-export-cartes").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  alerter("");
+  const donnees = Object.fromEntries(new FormData(evenement.target).entries());
+  const echo = $("#cartes-export-echo");
+  try {
+    const bilan = await appeler("/api/anki/export", { corps: donnees });
+    echo.textContent = `${bilan.cartes} carte(s) écrites dans ${bilan.chemin}`;
+    await chargerRelecture();
+  } catch (e) { echo.textContent = ""; alerter(e.message); }
+});
+
+CHARGEURS.cartes = async () => {
+  await chargerChapCartes();
+  await chargerRelecture();
+};
+
+/* --- Anglais ----------------------------------------------------------- */
+
+async function chargerAnglais() {
+  const etat = await appeler("/api/anglais");
+  $("#anglais-semaine").placeholder = etat.semaine;
+  $("#anglais-flux").textContent = etat.probleme
+    ? etat.probleme
+    : `${etat.flux.length} flux configuré(s) dans config.toml`;
+
+  remplir("#anglais-digests",
+    etat.digests.length
+      ? tableau(["semaine", "généré le", "articles", "fiche"],
+                etat.digests.map((d) => ({
+                  cellules: [d.semaine, (d.genere_le || "").slice(0, 10), d.articles,
+                             d.chemin_md || ""],
+                })), { nombres: new Set([2]), textes: new Set([3]) })
+      : null,
+    "aucun digest produit");
+
+  remplir("#anglais-vocab",
+    etat.vocabulaire.length
+      ? tableau(["terme", "traduction", "statut"],
+                etat.vocabulaire.map((v) => ({
+                  cellules: [v.affichage, v.traduction || "", v.statut || "—"],
+                })), { textes: new Set([1]) })
+      : null,
+    "aucun vocabulaire enregistré");
+}
+
+$("#form-anglais").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  alerter("");
+  const donnees = Object.fromEntries(new FormData(evenement.target).entries());
+  const echo = $("#anglais-echo");
+  try {
+    const { tache } = await appeler("/api/anglais/digest", { corps: { ...donnees, oui: true } });
+    const bilan = await suivre(tache, echo, "articles en cours d'analyse");
+    echo.textContent =
+      `${bilan.articles.length} article(s), ${bilan.mots} mot(s) neufs, ` +
+      `${bilan.deja_vus} déjà vus — fiche : ${bilan.fiche}`;
+    await chargerAnglais();
+  } catch (e) { echo.textContent = ""; alerter(e.message); }
+});
+
+CHARGEURS.anglais = chargerAnglais;
+
+/* --- Citations --------------------------------------------------------- */
+
+async function chargerCitations(terme) {
+  const params = terme ? { q: terme } : {};
+  const donnees = await appeler("/api/citations", { params });
+
+  remplir("#citations-notions",
+    donnees.notions.length
+      ? tableau(["notion", "citations", "avec contre"],
+                donnees.notions.map((n) => ({
+                  cellules: [n.notion, n.n, n.avec_contre || 0],
+                })), { nombres: new Set([1, 2]) })
+      : null,
+    "aucune citation");
+
+  const zone = $("#citations-liste");
+  zone.textContent = "";
+  if (!donnees.citations.length) {
+    zone.appendChild(creer("p", { class: "vide" },
+      terme ? `aucune citation pour « ${terme} »` : "aucune citation"));
+    return;
+  }
+  for (const c of donnees.citations) {
+    const bloc = creer("div", { class: "citation" });
+    const reference = [c.auteur, c.oeuvre].filter(Boolean).join(" — ")
+      + (c.page ? `, p. ${c.page}` : "");
+    bloc.appendChild(creer("p", { class: "reference" }, `[${c.notion}]  ${reference}`));
+    bloc.appendChild(creer("blockquote", {}, `« ${c.texte} »`));
+    if (c.contre_argument) {
+      bloc.appendChild(creer("p", { class: "contre" }, `Contre : ${c.contre_argument}`));
+    } else {
+      bloc.appendChild(creer("p", { class: "manque" },
+        "aucun contre-argument — une citation qu'on ne sait pas retourner ne sert qu'à être récitée"));
+    }
+    const supprimer = creer("button", { type: "button" }, "Supprimer");
+    supprimer.addEventListener("click", async () => {
+      if (!confirm(`Supprimer « ${c.texte.slice(0, 60)} » ?`)) return;
+      try {
+        await appeler("/api/citations/supprimer", { corps: { id: c.id } });
+        await chargerCitations($("#citations-q").value.trim());
+      } catch (e) { alerter(e.message); }
+    });
+    bloc.appendChild(supprimer);
+    zone.appendChild(bloc);
+  }
+}
+
+$("#form-citation").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  alerter("");
+  const donnees = Object.fromEntries(new FormData(evenement.target).entries());
+  try {
+    const citation = await appeler("/api/citations", { corps: donnees });
+    $("#citation-echo").textContent = `enregistrée — #${citation.id} [${citation.notion}]`;
+    evenement.target.reset();
+    await chargerCitations("");
+  } catch (e) { alerter(e.message); }
+});
+
+$("#form-citations-recherche").addEventListener("submit", (e) => {
+  e.preventDefault();
+  chargerCitations($("#citations-q").value.trim()).catch((err) => alerter(err.message));
+});
+
+$("#citations-tout").addEventListener("click", () => {
+  $("#citations-q").value = "";
+  chargerCitations("").catch((err) => alerter(err.message));
+});
+
+$("#form-export-citations").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  const donnees = Object.fromEntries(new FormData(evenement.target).entries());
+  const echo = $("#citations-export-echo");
+  try {
+    const bilan = await appeler("/api/citations/export", { corps: donnees });
+    echo.textContent = `${bilan.cartes} citation(s) écrites dans ${bilan.chemin}`;
+  } catch (e) { echo.textContent = ""; alerter(e.message); }
+});
+
+CHARGEURS.citations = () => chargerCitations("");
+
+/* --- Documents --------------------------------------------------------- */
+
+let TYPES_DOC_CHARGES = false;
+
+async function chercherDocuments() {
+  const requete = $("#documents-q").value.trim();
+  if (!requete) { remplir("#documents-resultats", null, "tape quelque chose à chercher"); return; }
+  const params = { requete };
+  const type = $("#documents-type").value;
+  if (type) params.type = type;
+  const donnees = await appeler("/api/index", { params });
+
+  if (!TYPES_DOC_CHARGES) {
+    for (const t of donnees.types) {
+      $("#documents-type").appendChild(creer("option", { value: t }, t));
+    }
+    TYPES_DOC_CHARGES = true;
+  }
+  remplir("#documents-resultats",
+    donnees.resultats.length
+      ? tableau(["matière", "type", "n°", "chap", "fichier"],
+                donnees.resultats.map((r) => ({
+                  cellules: [r.matiere, r.type, r.numero === null ? "" : r.numero,
+                             r.chapitre, r.chemin],
+                })), { nombres: new Set([2]), textes: new Set([4]) })
+      : null,
+    `aucun résultat pour « ${requete} »`);
+}
+
+$("#form-documents").addEventListener("submit", (e) => {
+  e.preventDefault();
+  alerter("");
+  chercherDocuments().catch((err) => alerter(err.message));
+});
+
+$("#form-scan").addEventListener("submit", async (evenement) => {
+  evenement.preventDefault();
+  alerter("");
+  const formulaire = new FormData(evenement.target);
+  const echo = $("#scan-echo");
+  try {
+    const { tache } = await appeler("/api/index/scan", {
+      corps: { dossier: formulaire.get("dossier"), force: formulaire.get("force") === "on" },
+    });
+    const bilan = await suivre(tache, echo, "indexation en cours");
+    echo.textContent =
+      `${bilan.nouveaux} nouveaux, ${bilan.maj} mis à jour, ` +
+      `${bilan.inchanges} inchangés, ${bilan.sans_contenu} sans contenu`;
+  } catch (e) { echo.textContent = ""; alerter(e.message); }
+});
+
+CHARGEURS.documents = async () => {};
+
+/* --- Coût -------------------------------------------------------------- */
+
+async function chargerCout() {
+  const resume = await appeler("/api/cout");
+  if (!resume.appels) {
+    remplir("#cout-tableau", null, "aucun appel au modèle enregistré");
+    $("#cout-total").textContent = "";
+    return;
+  }
+  const lignes = resume.operations.map((o) => ({
+    cellules: [o.operation, o.modele, o.appels, o.reseau, o.caches || 0,
+               o.tokens_in, o.tokens_out, o.centimes.toFixed(1)],
+  }));
+  remplir("#cout-tableau",
+    tableau(["opération", "modèle", "appels", "réseau", "cache", "tok. in", "tok. out", "centimes"],
+            lignes, { nombres: new Set([2, 3, 4, 5, 6, 7]) }));
+  const euros = resume.centimes / 100;
+  $("#cout-total").textContent =
+    `${resume.appels} appels dont ${resume.caches} servis par le cache — ` +
+    `${resume.centimes.toFixed(1)} centimes` + (euros >= 1 ? ` (${euros.toFixed(2)} $)` : "");
+}
+
+CHARGEURS.cout = chargerCout;

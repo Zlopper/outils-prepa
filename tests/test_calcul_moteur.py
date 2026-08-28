@@ -239,3 +239,42 @@ def test_cli_entrainer(cli, base, monkeypatch):
     resultat = cli("calcul", "entrainer", "-n", "2", "--template", "limite", "--seed", "5")
     assert resultat.exit_code == 0, sortie(resultat)
     assert base.execute("SELECT COUNT(*) FROM calcul_tentatives").fetchone()[0] == 2
+
+
+# --- Plafond du chronometrage --------------------------------------------
+
+def test_une_duree_absurde_est_plafonnee():
+    """Chromebook referme au milieu d'une serie : 30 minutes deviennent 5."""
+    assert moteur.borner_duree(30 * 60 * 1000) == moteur.DUREE_MAX_MS
+    assert moteur.DUREE_MAX_MS == 5 * 60 * 1000
+
+
+def test_une_duree_negative_devient_zero():
+    assert moteur.borner_duree(-5000) == 0
+
+
+def test_une_duree_illisible_devient_zero():
+    for valeur in (None, "beaucoup", [], object()):
+        assert moteur.borner_duree(valeur) == 0
+
+
+def test_une_duree_plausible_passe_intacte():
+    assert moteur.borner_duree(7_400) == 7_400
+    assert moteur.borner_duree(moteur.DUREE_MAX_MS) == moteur.DUREE_MAX_MS
+
+
+def test_le_plafond_est_applique_a_l_enregistrement(base):
+    """La borne vaut a la reception, pas seulement en theorie."""
+    item = moteur.proposer(base, famille="derivation", graine=3)
+    moteur.corriger(base, item["template"], item["seed"], "?", 30 * 60 * 1000)
+    ligne = base.execute("SELECT duree_ms FROM calcul_tentatives").fetchone()
+    assert ligne["duree_ms"] == moteur.DUREE_MAX_MS
+
+
+def test_un_abandon_ne_fausse_pas_la_mediane(base):
+    """Trois reponses rapides et un abandon : la mediane reste rapide."""
+    for duree in (3_000, 4_000, 5_000, 30 * 60 * 1000):
+        item = moteur.proposer(base, famille="derivation")
+        moteur.corriger(base, item["template"], item["seed"], "faux", duree)
+    stats = moteur.statistiques_familles(base)["derivation"]
+    assert stats["mediane"] == 4_500        # sans plafond, l'abandon la tirerait

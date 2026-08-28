@@ -299,6 +299,319 @@ def calcul_corriger(parametres):
         raise ErreurRequete(str(exc)) from exc
 
 
+# --- Index des documents --------------------------------------------------
+
+def index_chercher(parametres):
+    from prepa.chapitres import logique as chapitres
+    from prepa.indexation import logique
+
+    requete = _texte(parametres, "requete") or ""
+    if not requete:
+        raise ErreurRequete("il faut quelque chose a chercher")
+    conn = _conn()
+    try:
+        matiere = _texte(parametres, "matiere")
+        type_doc = _texte(parametres, "type")
+        chapitre_id = chapitres.exiger(conn, _texte(parametres, "chap")) \
+            if _texte(parametres, "chap") else None
+        resultats = logique.rechercher(
+            conn, requete,
+            chapitres.resoudre_matiere(matiere) if matiere else None,
+            logique.resoudre_type(type_doc) if type_doc else None,
+            chapitre_id, _entier(parametres, "nombre", 40),
+        )
+    except ErreurSaisie as exc:
+        raise ErreurRequete(str(exc)) from exc
+    return {
+        "types": list(logique.TYPES_DOC),
+        "fts": logique.fts_disponible(conn),
+        "resultats": [
+            {
+                "chemin": r["chemin"], "nom": r["nom_fichier"],
+                "matiere": r["matiere"] or "", "type": r["type_doc"] or "",
+                "numero": r["numero"], "extraction": r["extraction"],
+                "chapitre": chapitres.libelle(conn, r["chapitre_id"]).split(" ")[0],
+            }
+            for r in resultats
+        ],
+    }
+
+
+def index_scanner(parametres):
+    """Le balayage lit des fichiers : il peut durer, donc il part en tache."""
+    from prepa.web import taches
+
+    dossier = _texte(parametres, "dossier") or ""
+    if not dossier:
+        raise ErreurRequete("il faut indiquer un dossier")
+    force = bool(parametres.get("force"))
+    return {"tache": taches.lancer(_scan, dossier, force)}
+
+
+def _scan(dossier: str, force: bool) -> dict:
+    from pathlib import Path
+
+    from prepa.indexation import logique
+
+    racine = Path(dossier).expanduser()
+    if not racine.is_dir():
+        raise ValueError(f"dossier introuvable : {dossier}")
+    return logique.indexer(_conn(), racine, force=force)
+
+
+# --- Cartes Anki ----------------------------------------------------------
+
+def anki_compter(parametres):
+    from prepa.anki import logique
+
+    conn = _conn()
+    return {"statuts": logique.compter(conn), "types": list(logique.STATUTS)}
+
+
+def anki_lister(parametres):
+    from prepa.anki import logique
+
+    conn = _conn()
+    try:
+        cartes = logique.lister(conn, _texte(parametres, "statut"))
+    except Exception as exc:
+        raise ErreurRequete(str(exc)) from exc
+    return {
+        "cartes": [
+            {
+                "id": c["id"], "statut": c["statut"], "type": c["type_carte"],
+                "recto": c["recto"], "verso": c["verso"],
+                "chapitre": logique.etiquette_chapitre(c), "source": c["source"] or "",
+            }
+            for c in cartes
+        ]
+    }
+
+
+def anki_estimer(parametres):
+    """Ce que couterait l'appel, avant de le faire. Aucun reseau ici."""
+    from prepa import llm
+
+    texte = _texte(parametres, "texte") or ""
+    if not texte:
+        raise ErreurRequete("les notes sont vides")
+    contexte = _texte(parametres, "contexte") or ""
+    envoi = f"Chapitre : {contexte}\n\n{texte}" if contexte else texte
+    centimes = llm.estimer_cout(envoi, "decouper_en_cartes")
+    return {
+        "caracteres": len(envoi),
+        "centimes": round(centimes, 1),
+        "seuil": llm.SEUIL_CENTIMES,
+        "accord_requis": centimes > llm.SEUIL_CENTIMES,
+        "modele": llm.MODELE,
+    }
+
+
+def anki_proposer(parametres):
+    """Lance le decoupage en tache : l'appel au modele dure une quinzaine de secondes."""
+    from prepa.web import taches
+
+    texte = _texte(parametres, "texte") or ""
+    if not texte:
+        raise ErreurRequete("les notes sont vides")
+    return {"tache": taches.lancer(
+        _decouper, texte, _texte(parametres, "chap"), bool(parametres.get("oui")),
+    )}
+
+
+def _decouper(texte: str, chap: str | None, oui: bool) -> dict:
+    from prepa.anki import logique
+    from prepa.chapitres import logique as chapitres
+
+    conn = _conn()
+    chapitre_id = chapitres.exiger(conn, chap, obligatoire=False) if chap else None
+    contexte = chapitres.libelle(conn, chapitre_id) if chapitre_id else ""
+    cartes = logique.proposer_texte(conn, texte, chapitre_id, contexte, oui=oui)
+    return {"cartes": len(cartes), "ids": [c["id"] for c in cartes]}
+
+
+def anki_decider(parametres):
+    """Valide, rejette ou modifie une carte. C'est la relecture manuelle.
+
+    Aucun raccourci : cette route ne connait que `validee` et `rejetee`, et
+    n'exporte rien. L'export est ailleurs, et il refait le controle.
+    """
+    from prepa.anki import logique
+
+    conn = _conn()
+    identifiant = _entier(parametres, "id")
+    decision = _texte(parametres, "decision")
+    if identifiant is None:
+        raise ErreurRequete("id manquant")
+    if logique.par_id(conn, identifiant) is None:
+        raise ErreurRequete(f"aucune carte d'id {identifiant}", code=404)
+    recto = _texte(parametres, "recto")
+    verso = _texte(parametres, "verso")
+    try:
+        if recto and verso:
+            logique.modifier(conn, identifiant, recto, verso)
+        carte = logique.decider(conn, identifiant, decision)
+    except logique.ErreurAnki as exc:
+        raise ErreurRequete(str(exc)) from exc
+    return {"id": identifiant, "statut": carte["statut"]}
+
+
+def anki_exporter(parametres):
+    """Ecrit un paquet des cartes validees.
+
+    Comme partout, cette route ne transmet aucune carte : `logique.exporter`
+    va chercher elle-meme celles qui sont validees, et `apkg.ecrire` refait le
+    controle. Il n'existe aucun argument par lequel un brouillon entrerait.
+    """
+    from pathlib import Path
+
+    from prepa.anki import logique
+    from prepa.chapitres import logique as chapitres
+
+    conn = _conn()
+    deck = _texte(parametres, "deck") or "MPSI"
+    fichier = _texte(parametres, "fichier") or ""
+    if not fichier:
+        raise ErreurRequete("il faut nommer le fichier de sortie")
+    chemin = Path(fichier).expanduser()
+    if chemin.suffix != ".apkg":
+        raise ErreurRequete("le fichier doit se terminer par .apkg")
+    try:
+        chapitre_id = chapitres.exiger(conn, _texte(parametres, "chap")) \
+            if _texte(parametres, "chap") else None
+        return logique.exporter(conn, deck, chemin, chapitre_id)
+    except (logique.ErreurAnki, ErreurSaisie) as exc:
+        raise ErreurRequete(str(exc)) from exc
+
+
+# --- Anglais --------------------------------------------------------------
+
+def anglais_etat(parametres):
+    from prepa.anglais import logique
+
+    conn = _conn()
+    try:
+        flux = logique.flux_configures()
+        message = None
+    except logique.ErreurAnglais as exc:
+        flux, message = [], str(exc)
+    return {
+        "flux": flux,
+        "probleme": message,
+        "semaine": logique.semaine_courante(),
+        "digests": logique.lister(conn, 20),
+        "vocabulaire": logique.vocabulaire_vu(conn, 40),
+    }
+
+
+def anglais_digest(parametres):
+    """Trois articles, donc trois appels : franchement une tache de fond."""
+    from prepa.web import taches
+
+    return {"tache": taches.lancer(
+        _digest, _texte(parametres, "semaine"), _entier(parametres, "nombre", 3),
+        bool(parametres.get("oui")),
+    )}
+
+
+def _digest(semaine, nombre, oui):
+    from prepa.anglais import logique
+
+    return logique.produire(_conn(), semaine, nombre, oui=oui)
+
+
+# --- Citations ------------------------------------------------------------
+
+def citations_lister(parametres):
+    from prepa.citations import logique
+
+    conn = _conn()
+    terme = _texte(parametres, "q")
+    try:
+        citations = logique.trouver(conn, terme) if terme else logique.lister(conn)
+    except logique.ErreurCitation as exc:
+        raise ErreurRequete(str(exc)) from exc
+    return {"citations": citations, "notions": logique.notions(conn)}
+
+
+def citations_ajouter(parametres):
+    from prepa.citations import logique
+
+    conn = _conn()
+    try:
+        return logique.ajouter(
+            conn,
+            _texte(parametres, "texte") or "",
+            _texte(parametres, "oeuvre") or "",
+            _texte(parametres, "notion") or "",
+            _texte(parametres, "auteur"),
+            _texte(parametres, "page"),
+            _texte(parametres, "contre"),
+        )
+    except logique.ErreurCitation as exc:
+        raise ErreurRequete(str(exc)) from exc
+
+
+def citations_supprimer(parametres):
+    from prepa.citations import logique
+
+    conn = _conn()
+    identifiant = _entier(parametres, "id")
+    if identifiant is None:
+        raise ErreurRequete("id manquant")
+    try:
+        logique.supprimer(conn, identifiant)
+    except logique.ErreurCitation as exc:
+        raise ErreurRequete(str(exc), code=404) from exc
+    return {"supprime": identifiant}
+
+
+def citations_exporter(parametres):
+    from pathlib import Path
+
+    from prepa.citations import logique
+
+    conn = _conn()
+    fichier = _texte(parametres, "fichier") or ""
+    if not fichier:
+        raise ErreurRequete("il faut nommer le fichier de sortie")
+    chemin = Path(fichier).expanduser()
+    if chemin.suffix != ".apkg":
+        raise ErreurRequete("le fichier doit se terminer par .apkg")
+    try:
+        return logique.exporter(
+            conn, _texte(parametres, "deck") or "MPSI::Citations", chemin,
+            _texte(parametres, "notion"),
+        )
+    except logique.ErreurCitation as exc:
+        raise ErreurRequete(str(exc)) from exc
+
+
+# --- Cout -----------------------------------------------------------------
+
+def cout_resume(parametres):
+    """Un cumul, jamais une evolution : ni serie temporelle, ni tendance."""
+    from prepa import db as base
+    from prepa import llm
+
+    conn = _conn()
+    if not base.table_existe(conn, "llm_appels"):
+        return {"appels": 0, "operations": []}
+    return llm.resume_cout(conn)
+
+
+# --- Taches ---------------------------------------------------------------
+
+def tache_etat(parametres):
+    from prepa.web import taches
+
+    identifiant = _texte(parametres, "id") or ""
+    etat = taches.etat(identifiant)
+    if etat is None:
+        raise ErreurRequete("tache inconnue ou oubliee", code=404)
+    return etat
+
+
 # --- Table des routes -----------------------------------------------------
 # Une entree par route : (methode, chemin) -> fonction. Le serveur ne connait
 # rien d'autre de l'API, et ajouter une route ne le modifie pas.
@@ -317,4 +630,20 @@ ROUTES = {
     ("GET", "/api/calcul/familles"): calcul_familles,
     ("GET", "/api/calcul/item"): calcul_proposer,
     ("POST", "/api/calcul/reponse"): calcul_corriger,
+    ("GET", "/api/index"): index_chercher,
+    ("POST", "/api/index/scan"): index_scanner,
+    ("GET", "/api/anki"): anki_lister,
+    ("GET", "/api/anki/compter"): anki_compter,
+    ("POST", "/api/anki/estimer"): anki_estimer,
+    ("POST", "/api/anki/proposer"): anki_proposer,
+    ("POST", "/api/anki/decider"): anki_decider,
+    ("POST", "/api/anki/export"): anki_exporter,
+    ("GET", "/api/anglais"): anglais_etat,
+    ("POST", "/api/anglais/digest"): anglais_digest,
+    ("GET", "/api/citations"): citations_lister,
+    ("POST", "/api/citations"): citations_ajouter,
+    ("POST", "/api/citations/supprimer"): citations_supprimer,
+    ("POST", "/api/citations/export"): citations_exporter,
+    ("GET", "/api/cout"): cout_resume,
+    ("GET", "/api/tache"): tache_etat,
 }

@@ -452,3 +452,241 @@ def test_le_desktop_ne_depend_pas_de_prepa_db(cli, base, tmp_path, monkeypatch):
     chemin = desktop.read_text(encoding="utf-8").split("Exec=")[1].splitlines()[0]
     assert "ailleurs" not in chemin
     assert str(tmp_path / "donnees" / "prepa") in chemin
+
+
+# --- Taches longues -------------------------------------------------------
+
+def test_une_tache_rend_la_main_tout_de_suite():
+    """Le serveur ne bloque pas : il rend un identifiant et travaille derriere."""
+    import time
+
+    from prepa.web import taches
+
+    taches.oublier_tout()
+    debut = time.monotonic()
+    identifiant = taches.lancer(lambda: (time.sleep(0.4), {"fait": True})[1])
+    assert time.monotonic() - debut < 0.2      # la mise en route est immediate
+    assert taches.etat(identifiant)["etat"] == "en_cours"
+
+    for _ in range(60):
+        etat = taches.etat(identifiant)
+        if etat["etat"] != "en_cours":
+            break
+        time.sleep(0.05)
+    assert etat["etat"] == "fini" and etat["resultat"] == {"fait": True}
+
+
+def test_une_tache_qui_echoue_remonte_son_message():
+    import time
+
+    from prepa.web import taches
+
+    taches.oublier_tout()
+
+    def casser():
+        raise ValueError("quelque chose a rate")
+
+    identifiant = taches.lancer(casser)
+    for _ in range(60):
+        etat = taches.etat(identifiant)
+        if etat["etat"] != "en_cours":
+            break
+        time.sleep(0.05)
+    assert etat["etat"] == "erreur" and "quelque chose a rate" in etat["erreur"]
+
+
+def test_une_tache_inconnue(serveur_lance):
+    code, _ = appeler(serveur_lance, "/api/tache?id=nexiste-pas")
+    assert code == 404
+
+
+def test_le_serveur_repond_pendant_une_tache_longue(serveur_lance):
+    """Le critere : la page reste utilisable pendant les 14 secondes d'un appel."""
+    import time
+
+    from prepa.web import taches
+
+    taches.oublier_tout()
+    taches.lancer(lambda: (time.sleep(1.5), {})[1])
+    debut = time.monotonic()
+    code, _ = appeler(serveur_lance, "/api/carnet")
+    ecoule = time.monotonic() - debut
+    assert code == 200
+    assert ecoule < 1.0, f"une requete simple a mis {ecoule:.1f} s pendant la tache"
+
+
+# --- Garde-fou de cout, affiche avant l'appel ----------------------------
+
+def test_le_devis_precede_l_appel(serveur_lance):
+    """Rien n'est envoye : on chiffre d'abord, en local."""
+    code, devis = appeler(serveur_lance, "/api/anki/estimer",
+                          corps={"texte": "des notes de cours" * 20})
+    assert code == 200
+    assert devis["centimes"] > 0
+    assert devis["accord_requis"] is False
+    assert devis["modele"] == "claude-sonnet-5"
+    assert serveur_lance["base"].execute(
+        "SELECT COUNT(*) FROM llm_appels").fetchone()[0] == 0
+
+
+def test_le_devis_signale_le_depassement(serveur_lance):
+    from prepa import llm
+
+    taille = 1_000
+    while llm.estimer_cout("x" * taille, "decouper_en_cartes") <= llm.SEUIL_CENTIMES:
+        taille *= 2
+    code, devis = appeler(serveur_lance, "/api/anki/estimer", corps={"texte": "x" * taille})
+    assert code == 200 and devis["accord_requis"] is True
+    assert devis["seuil"] == llm.SEUIL_CENTIMES
+
+
+def test_le_devis_refuse_un_texte_vide(serveur_lance):
+    code, _ = appeler(serveur_lance, "/api/anki/estimer", corps={"texte": "   "})
+    assert code == 400
+
+
+# --- Cartes ---------------------------------------------------------------
+
+def _brouillon(base, rang=0, statut=None):
+    from prepa.anki import logique
+
+    identifiant = logique._inserer(base, f"g{rang}", None, "theoreme_demo",
+                                   f"recto {rang}", f"verso {rang}", "test")
+    if statut:
+        logique._changer_statut(base, identifiant, statut)
+    return identifiant
+
+
+def test_lister_les_cartes(serveur_lance):
+    _brouillon(serveur_lance["base"], 0)
+    _brouillon(serveur_lance["base"], 1, "validee")
+    code, charge = appeler(serveur_lance, "/api/anki")
+    assert code == 200 and len(charge["cartes"]) == 2
+    _, charge = appeler(serveur_lance, "/api/anki?statut=brouillon")
+    assert len(charge["cartes"]) == 1
+
+
+def test_compter_les_cartes(serveur_lance):
+    _brouillon(serveur_lance["base"], 0)
+    code, charge = appeler(serveur_lance, "/api/anki/compter")
+    assert code == 200 and charge["statuts"]["brouillon"] == 1
+
+
+def test_relire_une_carte_en_la_corrigeant(serveur_lance):
+    """Relire, c'est pouvoir corriger : sinon on valide ce qu'on n'aurait pas ecrit."""
+    _brouillon(serveur_lance["base"], 0)
+    code, _ = appeler(serveur_lance, "/api/anki/decider", corps={
+        "id": 1, "decision": "validee", "recto": "recto corrige", "verso": "verso corrige",
+    })
+    assert code == 200
+    ligne = serveur_lance["base"].execute(
+        "SELECT recto, verso, statut FROM cartes WHERE id = 1").fetchone()
+    assert ligne["recto"] == "recto corrige" and ligne["statut"] == "validee"
+
+
+def test_une_carte_absente(serveur_lance):
+    code, _ = appeler(serveur_lance, "/api/anki/decider",
+                      corps={"id": 999, "decision": "validee"})
+    assert code == 404
+
+
+# --- Anglais --------------------------------------------------------------
+
+def test_etat_anglais_sans_flux(serveur_lance, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "vide"))
+    code, charge = appeler(serveur_lance, "/api/anglais")
+    assert code == 200
+    assert charge["flux"] == [] and "aucun flux" in charge["probleme"]
+    assert charge["semaine"].startswith("20")
+
+
+# --- Citations ------------------------------------------------------------
+
+def test_citations_par_http(serveur_lance):
+    code, citation = appeler(serveur_lance, "/api/citations", corps={
+        "texte": "L'homme est condamné à être libre.",
+        "oeuvre": "L'Être et le Néant", "auteur": "Sartre",
+        "notion": "liberté", "page": "641", "contre": "et la situation ?",
+    })
+    assert code == 200 and citation["id"] == 1
+
+    code, charge = appeler(serveur_lance, "/api/citations?q=liberte")
+    assert code == 200 and len(charge["citations"]) == 1     # accents replies
+    assert charge["notions"][0]["avec_contre"] == 1
+
+
+def test_citation_incomplete_refusee(serveur_lance):
+    code, charge = appeler(serveur_lance, "/api/citations",
+                           corps={"texte": "x", "oeuvre": "", "notion": "y"})
+    assert code == 400 and "oeuvre" in charge["erreur"]
+
+
+def test_exporter_des_citations(serveur_lance, tmp_path):
+    appeler(serveur_lance, "/api/citations", corps={
+        "texte": "une citation", "oeuvre": "une oeuvre", "notion": "liberte"})
+    cible = tmp_path / "cit.apkg"
+    code, bilan = appeler(serveur_lance, "/api/citations/export",
+                          corps={"fichier": str(cible)})
+    assert code == 200 and bilan["cartes"] == 1 and cible.exists()
+
+
+def test_supprimer_une_citation(serveur_lance):
+    appeler(serveur_lance, "/api/citations", corps={
+        "texte": "x", "oeuvre": "o", "notion": "n"})
+    code, _ = appeler(serveur_lance, "/api/citations/supprimer", corps={"id": 1})
+    assert code == 200
+    code, _ = appeler(serveur_lance, "/api/citations/supprimer", corps={"id": 1})
+    assert code == 404
+
+
+# --- Documents ------------------------------------------------------------
+
+def test_chercher_un_document(serveur_lance, tmp_path):
+    from prepa.indexation import logique
+
+    dossier = tmp_path / "docs"
+    dossier.mkdir()
+    (dossier / "maths_cours_01.md").write_text("suites adjacentes", encoding="utf-8")
+    logique.indexer(serveur_lance["base"], dossier)
+
+    code, charge = appeler(serveur_lance, "/api/index?requete=adjacentes")
+    assert code == 200 and len(charge["resultats"]) == 1
+    assert charge["resultats"][0]["matiere"] == "maths"
+
+
+def test_chercher_sans_requete(serveur_lance):
+    code, _ = appeler(serveur_lance, "/api/index?requete=")
+    assert code == 400
+
+
+def test_scanner_un_dossier_absent(serveur_lance):
+    """La tache echoue proprement, sans trace."""
+    import time
+
+    code, charge = appeler(serveur_lance, "/api/index/scan",
+                           corps={"dossier": "/nexiste/pas"})
+    assert code == 200 and charge["tache"]
+    for _ in range(60):
+        _, etat = appeler(serveur_lance, f"/api/tache?id={charge['tache']}")
+        if etat["etat"] != "en_cours":
+            break
+        time.sleep(0.05)
+    assert etat["etat"] == "erreur" and "introuvable" in etat["erreur"]
+
+
+# --- Cout -----------------------------------------------------------------
+
+def test_cout_vide(serveur_lance):
+    code, charge = appeler(serveur_lance, "/api/cout")
+    assert code == 200 and charge["appels"] == 0
+
+
+def test_cout_apres_un_appel(serveur_lance):
+    from prepa import llm
+
+    llm.journaliser("decouper_en_cartes", llm.MODELE, 1181, 750, cache_hit=False)
+    code, charge = appeler(serveur_lance, "/api/cout")
+    assert code == 200 and charge["appels"] == 1
+    assert charge["centimes"] > 0
+    # Un cumul, jamais une evolution : aucune serie temporelle dans la reponse.
+    assert "historique" not in charge and "evolution" not in charge

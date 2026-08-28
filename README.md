@@ -71,10 +71,27 @@ prepa web etat           # depannage : le serveur tourne-t-il, et ou
 prepa web arreter
 ```
 
-L'application couvre pour l'instant les trois gestes du quotidien : **noter une
-erreur** (le formulaire est la premiere chose visible), **les statistiques du
-carnet**, **les colles** avec ce que repete chaque colleur, et
-**l'entrainement au calcul** chronometre.
+L'application couvre les huit modules. Dans l'ordre des onglets : **noter une
+erreur** (le formulaire est la premiere chose visible, c'est le geste le plus
+frequent), **les statistiques du carnet**, **les colles** avec ce que repete
+chaque colleur, **l'entrainement au calcul** chronometre, **les cartes Anki**,
+**le digest d'anglais**, **les citations**, **les documents**, et **le cout**
+des appels au modele.
+
+**Les appels au modele durent une dizaine de secondes, et la page ne se fige
+jamais.** Le serveur rend un identifiant de tache en une milliseconde, travaille
+derriere, et l'interface affiche le temps ecoule pendant que les autres onglets
+continuent de repondre en quelques millisecondes.
+
+**Avant chaque appel, un devis.** L'interface chiffre en centimes ce que
+l'envoi coutera — sans rien envoyer — et attend un clic. Au-dela de dix
+centimes, elle le dit explicitement. Il n'y a pas de `--oui` invisible cote
+web : la confirmation se donne dans la page.
+
+**Et la relecture des cartes ne se contourne pas.** L'onglet Cartes affiche les
+brouillons un par un, editables, avec deux boutons. L'export ne prend aucune
+carte en parametre : il va chercher lui-meme celles qui sont validees. Un test
+tente l'export d'un brouillon *par une requete HTTP* et verifie le refus.
 
 **Comment ca tient.** Le serveur est en bibliotheque standard — `http.server`,
 rien d'autre — et ecoute sur le port 8317 de toutes les interfaces du

@@ -153,3 +153,84 @@ tbody tr:hover { background: var(--fond-entete); }
 .passe { color: var(--passe); }
 
 .vide { color: var(--texte-doux); font-style: italic; }
+
+/* --- Ajouts de la phase C --------------------------------------------- */
+
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.2rem;
+  padding: 0.5rem;
+  font: 0.95rem/1.45 ui-monospace, "Cascadia Code", Menlo, monospace;
+  color: var(--texte);
+  background: var(--fond);
+  border: 1px solid var(--bord);
+  border-radius: 4px;
+  resize: vertical;
+}
+
+/* Le devis : ce que l'appel va couter, avant de le faire. Il doit se voir. */
+.devis {
+  margin-top: 0.8rem;
+  padding: 0.8rem 1rem;
+  border: 2px solid var(--passe);
+  border-radius: 6px;
+  background: var(--fond-carte);
+}
+.devis p { margin: 0 0 0.6rem; }
+.devis strong { font-variant-numeric: tabular-nums; }
+
+/* Etat d'une tache longue : la page reste utilisable pendant ce temps. */
+.encours {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--texte-doux);
+}
+.encours::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--bord);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: tourner 0.9s linear infinite;
+}
+@keyframes tourner { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .encours::before { animation: none; border-top-color: var(--bord); }
+}
+
+.compteurs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.compteurs span {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--bord);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: var(--texte-doux);
+}
+
+/* Relecture d'une carte : recto et verso editables, trois boutons. */
+.carte {
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  background: var(--fond-carte);
+  padding: var(--espace);
+  margin-bottom: 0.8rem;
+}
+.carte .meta { color: var(--texte-doux); font-size: 0.85rem; margin: 0 0 0.5rem; }
+.carte textarea { margin-bottom: 0.5rem; }
+.carte .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+.citation {
+  border-left: 3px solid var(--bord);
+  padding: 0.4rem 0 0.4rem 0.8rem;
+  margin-bottom: 0.9rem;
+}
+.citation .reference { color: var(--texte-doux); font-size: 0.85rem; }
+.citation blockquote { margin: 0.2rem 0; font-style: italic; }
+.citation .contre { font-size: 0.9rem; }
+.citation .manque { color: var(--passe); font-size: 0.85rem; }
+
+label.case { display: flex; align-items: center; gap: 0.4rem; }
+label.case input { width: auto; margin: 0; }

@@ -15,6 +15,11 @@
     <button role="tab" data-vue="stats">Statistiques</button>
     <button role="tab" data-vue="colles">Colles</button>
     <button role="tab" data-vue="calcul">Calcul</button>
+    <button role="tab" data-vue="cartes">Cartes</button>
+    <button role="tab" data-vue="anglais">Anglais</button>
+    <button role="tab" data-vue="citations">Citations</button>
+    <button role="tab" data-vue="documents">Documents</button>
+    <button role="tab" data-vue="cout">Coût</button>
   </nav>
 </header>
 
@@ -138,6 +143,129 @@
      relative, et oubli au-delà de deux semaines. Rien n'est caché, rien ne
      disparaît jamais du tirage.</p>
   <div id="calcul-familles" class="tableau"></div>
+</section>
+
+<!-- Cartes Anki : proposer, relire, exporter. Rien ne sort sans relecture. -->
+<section id="vue-cartes" class="vue" hidden>
+  <h2>Proposer des cartes</h2>
+  <form id="form-cartes">
+    <label>Chapitre
+      <select name="chap" id="cartes-chap"></select>
+    </label>
+    <label>Colle ici tes notes de cours
+      <textarea name="texte" id="cartes-texte" rows="8"
+        placeholder="# Théorème de Rolle&#10;&#10;Soit $f$ continue sur $[a,b]$…"></textarea>
+    </label>
+    <button type="submit" class="principal">Estimer puis proposer</button>
+    <span id="cartes-echo" class="echo" aria-live="polite"></span>
+  </form>
+
+  <!-- Le garde-fou de coût : visible AVANT l'appel, confirmé dans la page. -->
+  <div id="cartes-devis" class="devis" hidden>
+    <p id="cartes-devis-texte"></p>
+    <button type="button" id="cartes-confirmer" class="principal">Envoyer</button>
+    <button type="button" id="cartes-annuler">Annuler</button>
+  </div>
+
+  <h2>Relecture</h2>
+  <p class="note">Une carte ne s'exporte que si tu l'as relue. C'est la seule
+     garantie contre un paquet rempli d'erreurs apprises par cœur.</p>
+  <div id="cartes-compteurs" class="compteurs"></div>
+  <div id="cartes-relecture"></div>
+
+  <h2>Exporter</h2>
+  <form id="form-export-cartes" class="ligne">
+    <label>Deck <input type="text" name="deck" value="MPSI::Maths" size="16"></label>
+    <label>Fichier <input type="text" name="fichier" value="~/mpsi.apkg" size="20"></label>
+    <button type="submit">Exporter les cartes validées</button>
+    <span id="cartes-export-echo" class="echo" aria-live="polite"></span>
+  </form>
+</section>
+
+<!-- Anglais : le digest hebdomadaire. -->
+<section id="vue-anglais" class="vue" hidden>
+  <form id="form-anglais" class="ligne">
+    <label>Semaine <input type="text" name="semaine" id="anglais-semaine" size="10"></label>
+    <label>Articles <input type="number" name="nombre" value="3" min="1" max="6"></label>
+    <button type="submit" class="principal">Produire le digest</button>
+    <span id="anglais-echo" class="echo" aria-live="polite"></span>
+  </form>
+  <p id="anglais-flux" class="note"></p>
+
+  <h2>Digests produits</h2>
+  <div id="anglais-digests" class="tableau"></div>
+
+  <h2>Vocabulaire déjà rencontré</h2>
+  <p class="note">Un mot vu une fois n'est jamais reproposé.</p>
+  <div id="anglais-vocab" class="tableau"></div>
+</section>
+
+<!-- Citations : saisie manuelle, aucun appel au modèle. -->
+<section id="vue-citations" class="vue" hidden>
+  <form id="form-citation" autocomplete="off">
+    <label>La citation, mot pour mot
+      <input type="text" name="texte" required maxlength="500"
+             placeholder="L'homme est condamné à être libre.">
+    </label>
+    <div class="grille">
+      <label>Œuvre <input type="text" name="oeuvre" required maxlength="120"></label>
+      <label>Auteur <input type="text" name="auteur" maxlength="80"></label>
+      <label>Page <input type="text" name="page" maxlength="16"></label>
+      <label>Notion <input type="text" name="notion" required maxlength="60"></label>
+    </div>
+    <label>Ce qu'on peut lui opposer
+      <input type="text" name="contre" maxlength="500"
+             placeholder="une citation qu'on ne sait pas retourner ne sert qu'à être récitée">
+    </label>
+    <button type="submit" class="principal">Enregistrer</button>
+    <span id="citation-echo" class="echo" aria-live="polite"></span>
+  </form>
+
+  <form id="form-citations-recherche" class="ligne">
+    <label>Chercher
+      <input type="search" name="q" id="citations-q" size="24"
+             placeholder="liberte — les accents sont repliés">
+    </label>
+    <button type="submit">Chercher</button>
+    <button type="button" id="citations-tout">Tout afficher</button>
+  </form>
+  <div id="citations-notions" class="tableau"></div>
+  <div id="citations-liste"></div>
+
+  <form id="form-export-citations" class="ligne">
+    <label>Fichier <input type="text" name="fichier" value="~/citations.apkg" size="20"></label>
+    <button type="submit">Exporter</button>
+    <span id="citations-export-echo" class="echo" aria-live="polite"></span>
+  </form>
+</section>
+
+<!-- Documents : recherche plein texte. -->
+<section id="vue-documents" class="vue" hidden>
+  <form id="form-documents" class="ligne">
+    <label>Chercher
+      <input type="search" name="requete" id="documents-q" size="24"
+             placeholder="suites adjacentes">
+    </label>
+    <label>Type <select name="type" id="documents-type"><option value="">tous</option></select></label>
+    <button type="submit" class="principal">Chercher</button>
+  </form>
+  <div id="documents-resultats" class="tableau"></div>
+
+  <h2>Indexer un dossier</h2>
+  <form id="form-scan" class="ligne">
+    <label>Dossier <input type="text" name="dossier" value="~/Documents" size="24"></label>
+    <label class="case"><input type="checkbox" name="force"> tout relire</label>
+    <button type="submit">Indexer</button>
+    <span id="scan-echo" class="echo" aria-live="polite"></span>
+  </form>
+</section>
+
+<!-- Coût : un cumul, jamais une évolution. -->
+<section id="vue-cout" class="vue" hidden>
+  <p class="note">Ce que les appels au modèle ont coûté jusqu'ici. Un état, pas
+     un suivi : aucun historique, aucune tendance, aucun objectif.</p>
+  <div id="cout-tableau" class="tableau"></div>
+  <p id="cout-total"></p>
 </section>
 
 </main>
